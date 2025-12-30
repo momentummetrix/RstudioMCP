@@ -1,0 +1,43 @@
+---
+title: "Demo Plot"
+author: "RStudio MCP"
+date: today
+format: html
+execute:
+  echo: true
+  warning: false
+---
+
+## Introduction
+
+This document demonstrates creating a plot using the RStudio MCP server.
+
+```{r}
+#| label: setup
+library(ggplot2)
+```
+
+## Scatter Plot with mtcars
+
+```{r}
+#| label: fig-mpg
+#| fig-cap: "MPG vs Weight by Cylinders"
+
+ggplot(mtcars, aes(x = wt, y = mpg, color = factor(cyl))) +
+  geom_point(size = 3) +
+  geom_smooth(method = "lm", se = FALSE) +
+  labs(
+    title = "Fuel Efficiency vs Weight",
+    x = "Weight (1000 lbs)",
+    y = "Miles per Gallon",
+    color = "Cylinders"
+  ) +
+  theme_minimal()
+```
+
+## Summary Statistics
+
+```{r}
+#| label: summary
+summary(mtcars[, c("mpg", "wt", "cyl")])
+```

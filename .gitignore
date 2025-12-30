@@ -1,0 +1,45 @@
+# R package ignores
+.Rproj.user
+.Rhistory
+.RData
+.Ruserdata
+*.Rproj
+
+# Build artifacts
+*.tar.gz
+*.zip
+src/*.o
+src/*.so
+src/*.dll
+
+# Documentation
+docs/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+*.swp
+*.swo
+
+# Test artifacts
+tests/testthat/_snaps/
+coverage/
+
+# Quarto/RMarkdown outputs
+*_files/
+*.html
+!inst/**/*.html
+
+# Temp files
+*.tmp
+*~
+
+# Node modules (for stdio bridge)
+node_modules/
+
+# Environment
+.env
+.env.local

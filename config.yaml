@@ -1,0 +1,40 @@
+# RStudio MCP Server Configuration
+
+server:
+  # Transport mode: "http" or "stdio"
+  transport: http
+
+  # HTTP server settings (only used when transport: http)
+  http:
+    host: "127.0.0.1"
+    port: 8787
+
+  # Logging settings
+  logging:
+    level: INFO  # DEBUG, INFO, WARN, ERROR
+    file: null   # Path to log file (null for console only)
+
+# Security settings
+security:
+  # Restrict file access to these directories (null for no restriction)
+  allowed_directories: null
+
+  # Maximum code length allowed for execution (characters)
+  max_code_length: 100000
+
+  # Rate limiting (requests per minute, 0 for unlimited)
+  rate_limit: 0
+
+# Tool-specific settings
+tools:
+  # Terminal settings
+  terminal:
+    default_show: true
+
+  # Job settings
+  jobs:
+    default_working_dir: null  # null = use script directory
+
+  # Document settings
+  documents:
+    auto_save: false

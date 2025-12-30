@@ -1,0 +1,184 @@
+#!/usr/bin/env node
+
+/**
+ * RStudio MCP Server - stdio to HTTP bridge
+ *
+ * This script bridges Claude Code/Desktop (which use stdio transport)
+ * to the RStudio MCP HTTP server running inside RStudio.
+ *
+ * Usage:
+ *   1. Start the HTTP server in RStudio: RstudioMCP::start_server(port = 8787)
+ *   2. Configure Claude to use this script as the MCP server command
+ */
+
+const http = require('http');
+const readline = require('readline');
+
+const SERVER_HOST = process.env.RSTUDIO_MCP_HOST || '127.0.0.1';
+const SERVER_PORT = process.env.RSTUDIO_MCP_PORT || 8787;
+
+// Debug logging to stderr (doesn't interfere with MCP protocol on stdout)
+function debug(msg) {
+  if (process.env.RSTUDIO_MCP_DEBUG) {
+    console.error(`[rstudio-mcp] ${msg}`);
+  }
+}
+
+// Make HTTP request to the RStudio MCP server
+function makeHttpRequest(path, body) {
+  return new Promise((resolve, reject) => {
+    const postData = JSON.stringify(body);
+
+    const options = {
+      hostname: SERVER_HOST,
+      port: SERVER_PORT,
+      path: path,
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(postData)
+      },
+      timeout: 30000
+    };
+
+    debug(`Request: POST ${options.path}`);
+
+    const req = http.request(options, (res) => {
+      let data = '';
+
+      res.on('data', (chunk) => {
+        data += chunk;
+      });
+
+      res.on('end', () => {
+        try {
+          const parsed = JSON.parse(data);
+          debug(`Response: ${JSON.stringify(parsed).substring(0, 200)}...`);
+          resolve(parsed);
+        } catch (e) {
+          reject(new Error(`Failed to parse response: ${data}`));
+        }
+      });
+    });
+
+    req.on('error', (e) => {
+      reject(new Error(`HTTP request failed: ${e.message}. Is the RStudio MCP server running?`));
+    });
+
+    req.on('timeout', () => {
+      req.destroy();
+      reject(new Error('Request timeout'));
+    });
+
+    req.write(postData);
+    req.end();
+  });
+}
+
+// Map MCP method names to HTTP paths
+function getEndpointPath(method) {
+  const endpoints = {
+    'initialize': '/mcp/initialize',
+    'tools/list': '/mcp/tools/list',
+    'tools/call': '/mcp/tools/call',
+  };
+  return endpoints[method];
+}
+
+// Process incoming JSON-RPC message
+async function processMessage(message) {
+  try {
+    const request = JSON.parse(message);
+    const method = request.method;
+    const id = request.id;
+
+    debug(`Received: ${method} (id: ${id})`);
+
+    // Handle notifications (no response expected)
+    if (method && method.startsWith('notifications/')) {
+      debug(`Notification ${method} - no response`);
+      return null;
+    }
+
+    const endpointPath = getEndpointPath(method);
+    if (!endpointPath) {
+      // Unknown method
+      return {
+        jsonrpc: '2.0',
+        id: id,
+        error: {
+          code: -32601,
+          message: `Method not found: ${method}`
+        }
+      };
+    }
+
+    // Forward to HTTP server
+    const response = await makeHttpRequest(endpointPath, request);
+    return response;
+
+  } catch (error) {
+    debug(`Error: ${error.message}`);
+
+    let id = null;
+    try {
+      id = JSON.parse(message).id;
+    } catch (e) {}
+
+    return {
+      jsonrpc: '2.0',
+      id: id,
+      error: {
+        code: -32603,
+        message: error.message
+      }
+    };
+  }
+}
+
+// Write response to stdout
+function writeResponse(response) {
+  if (response) {
+    const output = JSON.stringify(response);
+    process.stdout.write(output + '\n');
+  }
+}
+
+// Main: read from stdin, write to stdout
+async function main() {
+  debug(`Starting stdio bridge to ${SERVER_HOST}:${SERVER_PORT}`);
+
+  const rl = readline.createInterface({
+    input: process.stdin,
+    terminal: false
+  });
+
+  // Process lines one at a time
+  for await (const line of rl) {
+    if (!line.trim()) continue;
+
+    debug(`Processing line: ${line.substring(0, 100)}...`);
+
+    try {
+      const response = await processMessage(line);
+      writeResponse(response);
+    } catch (error) {
+      debug(`Error processing: ${error.message}`);
+      writeResponse({
+        jsonrpc: '2.0',
+        id: null,
+        error: {
+          code: -32603,
+          message: error.message
+        }
+      });
+    }
+  }
+
+  debug('stdin closed, exiting');
+}
+
+main().catch((error) => {
+  console.error(`Fatal error: ${error.message}`);
+  process.exit(1);
+});

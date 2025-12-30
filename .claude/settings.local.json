@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(curl:*)",
+      "Bash(python3:*)",
+      "Bash(chmod:*)",
+      "Bash(RSTUDIO_MCP_DEBUG=1 /Users/justus/Documents/Claude_projects/Rstudio_MCP/bin/rstudio-mcp-stdio:*)",
+      "Bash(timeout 5:*)",
+      "Bash(printf:*)",
+      "Bash(/opt/homebrew/bin/node:*)",
+      "Bash(node:*)",
+      "Bash(cat:*)",
+      "Bash(RSTUDIO_MCP_DEBUG=1 node:*)",
+      "Bash(/usr/bin/env node --version)",
+      "Bash(RSTUDIO_MCP_HOST=127.0.0.1 RSTUDIO_MCP_PORT=8787 /opt/homebrew/bin/node:*)",
+      "Bash(Rscript:*)",
+      "Bash(git init:*)",
+      "Bash(git remote add:*)",
+      "Bash(git add:*)"
+    ]
+  }
+}

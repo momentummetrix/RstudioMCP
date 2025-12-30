@@ -1,0 +1,353 @@
+---
+title: "Billionaire Spending Threshold Analysis"
+author: "RStudio MCP Demo"
+date: today
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  echo: true
+  warning: false
+---
+
+## The Question
+
+How many billions does a billionaire need so that spending **$1 million per day** doesn't diminish the principal? We'll analyze this under two scenarios:
+
+1. **S&P 500 Historical Returns** (~10% average annual return)
+2. **High-Yield Savings Account** (~5% APY)
+
+## Setup
+
+```{r}
+#| label: setup
+library(tidyverse)
+library(scales)
+library(gt)
+
+# Constants
+daily_spend <- 1e6  # $1 million per day
+annual_spend <- daily_spend * 365  # $365 million per year
+
+# Interest rates (annual)
+sp500_return <- 0.10  # 10% average S&P 500 return
+savings_rate <- 0.05  # 5% high-yield savings
+
+cat("Daily Spending: $", comma(daily_spend), "\n")
+cat("Annual Spending: $", comma(annual_spend), "\n")
+```
+
+## Analysis
+
+### Break-Even Calculation
+
+To maintain principal, annual interest earned must equal or exceed annual spending:
+
+$$\text{Principal} \times \text{Rate} \geq \text{Annual Spending}$$
+
+$$\text{Principal} \geq \frac{\text{Annual Spending}}{\text{Rate}}$$
+
+```{r}
+#| label: breakeven
+
+# Calculate minimum principal needed
+min_principal_sp500 <- annual_spend / sp500_return
+min_principal_savings <- annual_spend / savings_rate
+
+results <- tibble(
+  Scenario = c("S&P 500 (10%)", "Savings Account (5%)"),
+  `Annual Return` = percent(c(sp500_return, savings_rate)),
+  `Minimum Principal` = dollar(c(min_principal_sp500, min_principal_savings)),
+  `In Billions` = c(min_principal_sp500 / 1e9, min_principal_savings / 1e9)
+)
+
+results |>
+  gt() |>
+  tab_header(
+    title = "Minimum Wealth to Sustain $1M/Day Spending",
+    subtitle = "Principal remains constant when interest = spending"
+  ) |>
+  fmt_number(columns = `In Billions`, decimals = 2, suffix = "B")
+```
+
+## Visualization
+
+```{r}
+#| label: fig-threshold
+#| fig-cap: "Wealth Required vs. Interest Rate"
+#| fig-width: 8
+#| fig-height: 5
+
+# Create range of interest rates
+rates <- seq(0.01, 0.15, by = 0.005)
+principals <- annual_spend / rates
+
+plot_data <- tibble(
+  rate = rates,
+  principal_billions = principals / 1e9
+)
+
+ggplot(plot_data, aes(x = rate, y = principal_billions)) +
+  geom_line(color = "#2E86AB", linewidth = 1.5) +
+  geom_hline(yintercept = min_principal_sp500 / 1e9,
+             linetype = "dashed", color = "#28A745", linewidth = 1) +
+  geom_hline(yintercept = min_principal_savings / 1e9,
+             linetype = "dashed", color = "#DC3545", linewidth = 1) +
+  geom_point(aes(x = sp500_return, y = min_principal_sp500 / 1e9),
+             color = "#28A745", size = 4) +
+  geom_point(aes(x = savings_rate, y = min_principal_savings / 1e9),
+             color = "#DC3545", size = 4) +
+  annotate("text", x = 0.12, y = min_principal_sp500 / 1e9 + 0.5,
+           label = paste0("S&P 500: $", round(min_principal_sp500/1e9, 2), "B"),
+           color = "#28A745", fontface = "bold") +
+  annotate("text", x = 0.12, y = min_principal_savings / 1e9 + 0.5,
+           label = paste0("Savings: $", round(min_principal_savings/1e9, 2), "B"),
+           color = "#DC3545", fontface = "bold") +
+  scale_x_continuous(labels = percent_format(), breaks = seq(0, 0.15, 0.02)) +
+  scale_y_continuous(labels = dollar_format(suffix = "B")) +
+  labs(
+    title = "Minimum Wealth to Spend $1M/Day Forever",
+    subtitle = "Lower interest rates require exponentially more wealth",
+    x = "Annual Interest Rate",
+    y = "Required Principal (Billions)"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", size = 14),
+    plot.subtitle = element_text(color = "gray40")
+  )
+```
+
+## Simulation: Wealth Over Time
+
+Let's simulate what happens to wealth over 30 years for someone starting with exactly the break-even amount vs. slightly below.
+
+```{r}
+#| label: fig-simulation
+#| fig-cap: "Wealth Trajectory Over 30 Years"
+#| fig-width: 10
+#| fig-height: 6
+
+simulate_wealth <- function(initial_wealth, rate, years = 30) {
+  wealth <- numeric(years + 1)
+  wealth[1] <- initial_wealth
+
+  for (i in 2:(years + 1)) {
+    # End of year: earn interest, then spend for the year
+    wealth[i] <- wealth[i-1] * (1 + rate) - annual_spend
+  }
+
+  tibble(
+    year = 0:years,
+    wealth = wealth,
+    wealth_billions = wealth / 1e9
+  )
+}
+
+# Simulate different starting points
+scenarios <- bind_rows(
+  simulate_wealth(min_principal_sp500 * 0.9, sp500_return) |>
+    mutate(investment = "S&P 500 (10%)", start_pct = "90%"),
+  simulate_wealth(min_principal_sp500, sp500_return) |>
+    mutate(investment = "S&P 500 (10%)", start_pct = "100%"),
+  simulate_wealth(min_principal_sp500 * 1.1, sp500_return) |>
+    mutate(investment = "S&P 500 (10%)", start_pct = "110%"),
+  simulate_wealth(min_principal_savings * 0.9, savings_rate) |>
+    mutate(investment = "Savings (5%)", start_pct = "90%"),
+  simulate_wealth(min_principal_savings, savings_rate) |>
+    mutate(investment = "Savings (5%)", start_pct = "100%"),
+  simulate_wealth(min_principal_savings * 1.1, savings_rate) |>
+    mutate(investment = "Savings (5%)", start_pct = "110%")
+) |>
+  mutate(
+    investment = factor(investment, levels = c("S&P 500 (10%)", "Savings (5%)")),
+    start_pct = factor(start_pct, levels = c("90%", "100%", "110%"))
+  )
+
+ggplot(scenarios, aes(x = year, y = wealth_billions,
+                       color = investment, linetype = start_pct)) +
+  geom_line(linewidth = 1.2) +
+  geom_hline(yintercept = 1, linetype = "dotted", color = "black", linewidth = 0.5) +
+  annotate("text", x = 28, y = 1.3, label = "$1 Billion", fontface = "italic", size = 3) +
+  scale_y_continuous(labels = dollar_format(suffix = "B")) +
+  scale_color_manual(
+    values = c("S&P 500 (10%)" = "#28A745", "Savings (5%)" = "#DC3545")
+  ) +
+  scale_linetype_manual(
+    values = c("90%" = "dashed", "100%" = "solid", "110%" = "dotted"),
+    labels = c("90% of threshold (depleting)",
+               "100% - At threshold (stable)",
+               "110% of threshold (growing)")
+  ) +
+  labs(
+    title = "30-Year Wealth Projection: Spending $1M/Day",
+    subtitle = "Comparing S&P 500 vs Savings at different starting points",
+    x = "Years",
+    y = "Wealth (Billions)",
+    color = "Investment Type",
+    linetype = "Starting Capital"
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "bottom",
+    legend.box = "vertical",
+    legend.title = element_text(face = "bold"),
+    plot.title = element_text(face = "bold", size = 14),
+    plot.subtitle = element_text(color = "gray40")
+  ) +
+  guides(
+    color = guide_legend(order = 1),
+    linetype = guide_legend(order = 2)
+  )
+```
+
+## Spending Sensitivity Analysis
+
+How does the required wealth change across different spending levels? Let's explore from $100K to $5M per day.
+
+```{r}
+#| label: fig-spending-sensitivity
+#| fig-cap: "Required Wealth by Daily Spending Level"
+#| fig-width: 10
+#| fig-height: 6
+
+# Calculate thresholds for different spending levels ($100K to $5M per day)
+spending_levels_k <- c(100, 250, 500, 750, 1000, 2000, 3000, 4000, 5000)  # in thousands
+
+sensitivity_data <- tibble(
+  daily_spend_k = spending_levels_k,
+  daily_spend = spending_levels_k * 1000,
+  annual_spend = daily_spend * 365
+) |>
+  mutate(
+    sp500_threshold = annual_spend / sp500_return / 1e9,
+    savings_threshold = annual_spend / savings_rate / 1e9
+  ) |>
+  pivot_longer(
+    cols = c(sp500_threshold, savings_threshold),
+    names_to = "investment",
+    values_to = "required_billions"
+  ) |>
+  mutate(
+    investment = case_when(
+      investment == "sp500_threshold" ~ "S&P 500 (10%)",
+      investment == "savings_threshold" ~ "Savings (5%)"
+    ),
+    investment = factor(investment, levels = c("S&P 500 (10%)", "Savings (5%)"))
+  )
+
+# Format x-axis labels
+format_spending <- function(x) {
+  ifelse(x >= 1000, paste0("$", x/1000, "M"), paste0("$", x, "K"))
+}
+
+ggplot(sensitivity_data, aes(x = daily_spend_k, y = required_billions,
+                              color = investment, fill = investment)) +
+  geom_area(alpha = 0.2, position = "identity") +
+  geom_line(linewidth = 1.5) +
+  geom_point(size = 3) +
+  scale_x_continuous(
+    breaks = spending_levels_k,
+    labels = format_spending(spending_levels_k)
+  ) +
+  scale_y_continuous(
+    labels = dollar_format(suffix = "B"),
+    breaks = seq(0, 40, by = 5)
+  ) +
+  scale_color_manual(values = c("S&P 500 (10%)" = "#28A745", "Savings (5%)" = "#DC3545")) +
+  scale_fill_manual(values = c("S&P 500 (10%)" = "#28A745", "Savings (5%)" = "#DC3545")) +
+  labs(
+    title = "How Much Wealth Do You Need for Different Spending Levels?",
+    subtitle = "Required principal to maintain wealth indefinitely",
+    x = "Daily Spending",
+    y = "Required Wealth (Billions)",
+    color = "Investment Type",
+    fill = "Investment Type"
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "bottom",
+    plot.title = element_text(face = "bold", size = 14),
+    plot.subtitle = element_text(color = "gray40"),
+    panel.grid.minor = element_blank(),
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )
+```
+
+```{r}
+#| label: tbl-spending-thresholds
+
+# Create summary table
+threshold_table <- tibble(
+  daily_spend_k = spending_levels_k,
+  daily_spend = spending_levels_k * 1000,
+  annual_spend = daily_spend * 365
+) |>
+  mutate(
+    `Daily Spending` = format_spending(daily_spend_k),
+    `Annual Spending` = dollar(annual_spend),
+    `S&P 500 (10%)` = case_when(
+      annual_spend / sp500_return >= 1e9 ~ paste0("$", round(annual_spend / sp500_return / 1e9, 2), "B"),
+      TRUE ~ paste0("$", round(annual_spend / sp500_return / 1e6, 0), "M")
+    ),
+    `Savings (5%)` = case_when(
+      annual_spend / savings_rate >= 1e9 ~ paste0("$", round(annual_spend / savings_rate / 1e9, 2), "B"),
+      TRUE ~ paste0("$", round(annual_spend / savings_rate / 1e6, 0), "M")
+    )
+  ) |>
+  select(`Daily Spending`, `Annual Spending`, `S&P 500 (10%)`, `Savings (5%)`)
+
+threshold_table |>
+  gt() |>
+  tab_header(
+    title = "Wealth Thresholds by Spending Level",
+    subtitle = "Minimum wealth required to maintain principal indefinitely"
+  ) |>
+  tab_spanner(
+    label = "Required Wealth",
+    columns = c(`S&P 500 (10%)`, `Savings (5%)`)
+  )
+```
+
+### Key Insight
+
+The relationship is perfectly linear: **double the spending = double the required wealth**.
+
+- At **$5M/day**: Need **$18.25B** (S&P 500) or **$36.5B** (Savings)
+- The gap between S&P 500 and Savings thresholds also doubles
+
+## Key Findings
+
+```{r}
+#| label: summary
+
+cat(strrep("=", 60), "\n")
+cat("SUMMARY: Minimum Wealth to Spend $1M/Day Forever\n")
+cat(strrep("=", 60), "\n\n")
+
+cat("S&P 500 (10% annual return):\n")
+cat("  Minimum: $", round(min_principal_sp500 / 1e9, 2), " Billion\n\n")
+
+cat("Savings Account (5% APY):\n")
+cat("  Minimum: $", round(min_principal_savings / 1e9, 2), " Billion\n\n")
+
+cat(strrep("=", 60), "\n")
+cat("CONCLUSION:\n")
+cat("- With S&P 500 returns: Need $3.65 Billion\n")
+cat("- With savings account: Need $7.30 Billion\n")
+cat("- Below these thresholds, wealth depletes over time\n")
+cat(strrep("=", 60), "\n")
+```
+
+## Answer
+
+| Investment Type | Required Wealth |
+|-----------------|-----------------|
+| **S&P 500 (10%)** | **$3.65 Billion** |
+| **Savings (5%)** | **$7.30 Billion** |
+
+To spend $1 million every day and never run out of money:
+
+- Invested in S&P 500: Need at least **$3.65 billion**
+- In a savings account: Need at least **$7.30 billion**

@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "rstudio": {
+      "command": "node",
+      "args": ["/Users/justus/Documents/Claude_projects/Rstudio_MCP/bin/rstudio-mcp-stdio"],
+      "env": {
+        "RSTUDIO_MCP_HOST": "127.0.0.1",
+        "RSTUDIO_MCP_PORT": "8787",
+        "RSTUDIO_MCP_DEBUG": "1"
+      }
+    }
+  }
+}
